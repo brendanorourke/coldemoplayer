@@ -5,6 +5,9 @@
 /bin/compLexity Demo Player.exe.config
 /compLexity Demo Player/bin/
 /compLexity Demo Player/obj/
+/tests/bin/
+/tests/obj/
 
 /*.suo
+/*.sln.cache
 *.csproj.user

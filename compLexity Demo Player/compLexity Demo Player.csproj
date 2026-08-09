@@ -1,5 +1,5 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
-<Project ToolsVersion="3.5" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup>
     <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
     <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
@@ -10,12 +10,19 @@
     <AppDesignerFolder>Properties</AppDesignerFolder>
     <RootNamespace>compLexity_Demo_Player</RootNamespace>
     <AssemblyName>compLexity Demo Player</AssemblyName>
-    <TargetFrameworkVersion>v3.5</TargetFrameworkVersion>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <TargetFrameworkProfile></TargetFrameworkProfile>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType>
+    <RestoreProjectStyle>PackageReference</RestoreProjectStyle>
+    <_ReferenceAssembliesPackageRoot Condition="'$(NuGetPackageRoot)' != ''">$(NuGetPackageRoot)</_ReferenceAssembliesPackageRoot>
+    <_ReferenceAssembliesPackageRoot Condition="'$(_ReferenceAssembliesPackageRoot)' == '' and '$(NUGET_PACKAGES)' != ''">$(NUGET_PACKAGES)\</_ReferenceAssembliesPackageRoot>
+    <_ReferenceAssembliesPackageRoot Condition="'$(_ReferenceAssembliesPackageRoot)' == ''">$(UserProfile)\.nuget\packages\</_ReferenceAssembliesPackageRoot>
+    <TargetFrameworkRootPath Condition="Exists('$(_ReferenceAssembliesPackageRoot)microsoft.netframework.referenceassemblies.net48\1.0.3\build\.NETFramework\v4.8')">$(_ReferenceAssembliesPackageRoot)microsoft.netframework.referenceassemblies.net48\1.0.3\build\</TargetFrameworkRootPath>
     <FileAlignment>512</FileAlignment>
     <ProjectTypeGuids>{60dc8134-eba5-43b8-bcc9-bb4bc16c2548};{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}</ProjectTypeGuids>
     <WarningLevel>4</WarningLevel>
     <ApplicationIcon>data\col.ico</ApplicationIcon>
-    <TargetFrameworkSubset>Client</TargetFrameworkSubset>
     <ManifestCertificateThumbprint>624DB2F47C005A1E82DDBBBDA365C90A9920F8CB</ManifestCertificateThumbprint>
     <ManifestKeyFile>compLexity Demo Player_TemporaryKey.pfx</ManifestKeyFile>
     <GenerateManifests>false</GenerateManifests>
@@ -78,6 +85,7 @@
     <Reference Include="System.Drawing" />
     <Reference Include="System.Runtime.Remoting" />
     <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Xaml" />
     <Reference Include="System.Xml" />
     <Reference Include="WindowsBase">
       <RequiredTargetFramework>3.0</RequiredTargetFramework>
@@ -95,6 +103,12 @@
       <SpecificVersion>False</SpecificVersion>
       <HintPath>..\libraries\ZedGraph\ZedGraph.dll</HintPath>
     </Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3">
+      <PrivateAssets>All</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
   </ItemGroup>
   <ItemGroup>
     <Page Include="AboutWindow.xaml">
@@ -226,6 +240,7 @@
     <Compile Include="launcher\Launcher.cs" />
     <Compile Include="launcher\LauncherFactory.cs" />
     <Compile Include="launcher\SourceLauncher.cs" />
+    <Compile Include="launcher\SteamLibraryResolver.cs" />
     <Compile Include="MapPoolWindow.xaml.cs">
       <DependentUpon>MapPoolWindow.xaml</DependentUpon>
     </Compile>
@@ -274,34 +289,9 @@
     <Resource Include="data\cancel.png" />
   </ItemGroup>
   <ItemGroup>
-    <BootstrapperPackage Include="Microsoft.Net.Client.3.5">
+    <BootstrapperPackage Include=".NETFramework,Version=v4.8">
       <Visible>False</Visible>
-      <ProductName>.NET Framework Client Profile</ProductName>
-      <Install>true</Install>
-    </BootstrapperPackage>
-    <BootstrapperPackage Include="Microsoft.Net.Framework.2.0">
-      <Visible>False</Visible>
-      <ProductName>.NET Framework 2.0 %28x86%29</ProductName>
-      <Install>false</Install>
-    </BootstrapperPackage>
-    <BootstrapperPackage Include="Microsoft.Net.Framework.3.0">
-      <Visible>False</Visible>
-      <ProductName>.NET Framework 3.0 %28x86%29</ProductName>
-      <Install>false</Install>
-    </BootstrapperPackage>
-    <BootstrapperPackage Include="Microsoft.Net.Framework.3.5">
-      <Visible>False</Visible>
-      <ProductName>.NET Framework 3.5</ProductName>
-      <Install>false</Install>
-    </BootstrapperPackage>
-    <BootstrapperPackage Include="Microsoft.Net.Framework.3.5.SP1">
-      <Visible>False</Visible>
-      <ProductName>.NET Framework 3.5 SP1</ProductName>
-      <Install>false</Install>
-    </BootstrapperPackage>
-    <BootstrapperPackage Include="Microsoft.Windows.Installer.3.1">
-      <Visible>False</Visible>
-      <ProductName>Windows Installer 3.1</ProductName>
+      <ProductName>Microsoft .NET Framework 4.8 %28x86 and x64%29</ProductName>
       <Install>true</Install>
     </BootstrapperPackage>
   </ItemGroup>
@@ -328,6 +318,32 @@
   <ItemGroup>
     <Resource Include="data\cstrike.ico" />
   </ItemGroup>
+  <ItemGroup>
+    <Content Include="..\bin\config\**\*">
+      <Link>config\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="..\bin\icons\**\*">
+      <Link>icons\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="..\bin\overviews\**\*">
+      <Link>overviews\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="..\bin\previews\**\*">
+      <Link>previews\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="..\bin\copying.txt">
+      <Link>copying.txt</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="..\bin\readme.txt">
+      <Link>readme.txt</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
   <!-- To modify your build process, add your task inside one of the targets below and uncomment it. 
        Other similar extension points exist, see Microsoft.Common.targets.
@@ -336,13 +352,4 @@
   <Target Name="AfterBuild">
   </Target>
   -->
-  <PropertyGroup>
-    <PreBuildEvent>
-    </PreBuildEvent>
-    <PostBuildEvent>copy "$(ProjectDir)bin\Release\$(TargetFileName)" "$(SolutionDir)bin\$(TargetFileName)"
-copy "$(ProjectDir)bin\Release\compLexity Demo Player.exe.config" "$(SolutionDir)bin\compLexity Demo Player.exe.config"
-copy "$(ProjectDir)bin\Release\JsonExSerializer.dll" "$(SolutionDir)bin\JsonExSerializer.dll"
-copy "$(ProjectDir)bin\Release\ICSharpCode.SharpZipLib.dll" "$(SolutionDir)bin\ICSharpCode.SharpZipLib.dll"
-copy "$(ProjectDir)bin\Release\ZedGraph.dll" "$(SolutionDir)bin\ZedGraph.dll"</PostBuildEvent>
-  </PropertyGroup>
 </Project>

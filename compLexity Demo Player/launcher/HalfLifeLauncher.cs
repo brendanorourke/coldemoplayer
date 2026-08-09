@@ -31,8 +31,11 @@ namespace compLexity_Demo_Player
             Debug.Assert(gameFullPath != null);
 
             // verify that hl.exe is not running
-            if (Common.FindProcess("hl", Config.Settings.HlExeFullPath) != null)
+            Process runningProcess = Common.FindProcess("hl", Config.Settings.HlExeFullPath);
+
+            if (runningProcess != null)
             {
+                runningProcess.Dispose();
                 throw new ApplicationException("Cannot play a demo while a Half-Life engine game is already running. Exit the game and try again.");
             }
 
@@ -41,7 +44,7 @@ namespace compLexity_Demo_Player
 
         protected override void LaunchProgram()
         {
-            String launchParameters = "-console -toconsole -game " + Demo.GameFolderName + " +exec " + Config.LaunchConfigFileName;
+            String launchParameters = "-console -toconsole -game " + Demo.GameFolderName + " +exec " + LaunchConfigFileName;
 
             // start hl.exe
             Process.Start(Config.Settings.HlExeFullPath, launchParameters + " " + Config.Settings.HlAdditionalLaunchParameters);

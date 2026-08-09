@@ -1,7 +1,10 @@
-﻿
-Microsoft Visual Studio Solution File, Format Version 10.00
-# Visual C# Express 2008
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 18
+VisualStudioVersion = 18.0.11312.186
+MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "compLexity Demo Player", "compLexity Demo Player\compLexity Demo Player.csproj", "{4EA53E6E-0DBD-4639-923A-3788E6370D75}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "compLexity.DemoPlayer.RegressionTests", "tests\compLexity.DemoPlayer.RegressionTests.csproj", "{9B6B3D94-01A0-4E66-AB1A-84E7B596C43C}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -13,6 +16,10 @@ Global
 		{4EA53E6E-0DBD-4639-923A-3788E6370D75}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{4EA53E6E-0DBD-4639-923A-3788E6370D75}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{4EA53E6E-0DBD-4639-923A-3788E6370D75}.Release|Any CPU.Build.0 = Release|Any CPU
+		{9B6B3D94-01A0-4E66-AB1A-84E7B596C43C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9B6B3D94-01A0-4E66-AB1A-84E7B596C43C}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{9B6B3D94-01A0-4E66-AB1A-84E7B596C43C}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{9B6B3D94-01A0-4E66-AB1A-84E7B596C43C}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

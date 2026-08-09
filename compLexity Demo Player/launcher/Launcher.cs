@@ -10,6 +10,7 @@ using System.Runtime.Remoting.Channels;
 using System.Runtime.Remoting.Channels.Ipc;
 using hlae.remoting;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 
 namespace compLexity_Demo_Player
 {
@@ -22,6 +23,9 @@ namespace compLexity_Demo_Player
 
         public Window Owner { get; set; } // needed for a blocking message window
         public ILauncher Interface { get; set; }
+        public String LaunchConfigFileName { get; private set; }
+        public String LaunchDemoFileName { get; private set; }
+        public TimeSpan ProcessLaunchTimeout { get; set; }
         public String GameFullPath
         {
             get
@@ -32,7 +36,41 @@ namespace compLexity_Demo_Player
         protected String gameFullPath;
         protected String processExeFullPath;
         protected String launchParameters; // FIXME: stored, because they need to be deferred until the remote connection is made to HLAE
-        private Thread processMonitorThread;
+        private readonly Object processMonitorSync = new Object();
+        private CancellationTokenSource processMonitorCancellation;
+        private Task processMonitorTask;
+
+        protected Launcher()
+        {
+            String launchId = Guid.NewGuid().ToString("N");
+            LaunchConfigFileName = "coldemoplayer_" + launchId + ".cfg";
+            LaunchDemoFileName = "coldemoplayer_" + launchId + ".dem";
+            ProcessLaunchTimeout = TimeSpan.FromSeconds(30);
+        }
+
+        public String LaunchDemoFullPath
+        {
+            get
+            {
+                if (String.IsNullOrEmpty(gameFullPath))
+                {
+                    throw new InvalidOperationException("The launcher must be verified before its staging path is used.");
+                }
+
+                return Path.Combine(gameFullPath, LaunchDemoFileName);
+            }
+        }
+
+        public Boolean ProcessMonitorCancellationRequested
+        {
+            get
+            {
+                lock (processMonitorSync)
+                {
+                    return processMonitorCancellation == null || processMonitorCancellation.IsCancellationRequested;
+                }
+            }
+        }
 
         /// <remarks>gameFullPath needs to be set here/</remarks>
         protected abstract void VerifyProgramSettings();
@@ -87,17 +125,18 @@ namespace compLexity_Demo_Player
 
             if (!File.Exists(mapSourceFileName))
             {
+                if (String.IsNullOrWhiteSpace(Config.MapsUrl))
+                {
+                    ConfirmContinueWithoutMatchingMap();
+                    return;
+                }
+
                 DownloadMapWindow downloadMapWindow = new DownloadMapWindow(Demo.MapName, Config.MapsUrl + "goldsrc/" + String.Format("{0}/{1}_{2}.zip", Demo.GameFolderName, Demo.MapChecksum, Demo.MapName), mapSourcePath + "\\" + Demo.MapName + ".zip");
                 downloadMapWindow.Owner = Owner;
 
                 if (downloadMapWindow.ShowDialog() == false)
                 {
-                    // can't find a suitable map
-                    if (Common.Message(Owner, String.Format("Can't find a version of \"{0}\" with a matching checksum \"{1}\" for this demo. Continue with playback anyway?", Demo.MapName, Demo.MapChecksum), null, MessageWindow.Flags.ContinueAbort) != MessageWindow.Result.Continue)
-                    {
-                        throw new AbortLaunchException();
-                    }
-
+                    ConfirmContinueWithoutMatchingMap();
                     return;
                 }
             }
@@ -141,6 +180,14 @@ namespace compLexity_Demo_Player
             }
         }
 
+        private void ConfirmContinueWithoutMatchingMap()
+        {
+            if (Common.Message(Owner, String.Format("Can't find a version of \"{0}\" with a matching checksum \"{1}\" for this demo. Continue with playback anyway?", Demo.MapName, Demo.MapChecksum), null, MessageWindow.Flags.ContinueAbort) != MessageWindow.Result.Continue)
+            {
+                throw new AbortLaunchException();
+            }
+        }
+
         public void Verify()
         {
             VerifyProgramSettings();
@@ -172,106 +219,190 @@ namespace compLexity_Demo_Player
             WriteConfig();
             LaunchProgram();
 
-            // start process monitor thread
-            processMonitorThread = new Thread(new ThreadStart(ProcessMonitorThread));
-            processMonitorThread.Start();
+            CancellationTokenSource cancellation = new CancellationTokenSource();
+            Task monitorTask = new Task(
+                () => ProcessMonitor(cancellation),
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning);
+
+            lock (processMonitorSync)
+            {
+                processMonitorCancellation = cancellation;
+                processMonitorTask = monitorTask;
+
+                try
+                {
+                    monitorTask.Start(TaskScheduler.Default);
+                }
+                catch
+                {
+                    processMonitorCancellation = null;
+                    processMonitorTask = null;
+                    cancellation.Dispose();
+                    throw;
+                }
+            }
         }
 
         public void AbortProcessMonitor()
         {
-            Common.AbortThread(processMonitorThread);
+            lock (processMonitorSync)
+            {
+                if (processMonitorTask != null && processMonitorCancellation != null)
+                {
+                    processMonitorCancellation.Cancel();
+                }
+            }
         }
 
-        private void ProcessMonitorThread()
+        private void ProcessMonitor(CancellationTokenSource monitorCancellation)
         {
+            CancellationToken cancellationToken = monitorCancellation.Token;
             Process process = null;
+            Stopwatch launchTimer = Stopwatch.StartNew();
 
-            while (true)
+            try
             {
-                if (process == null)
+                while (!cancellationToken.IsCancellationRequested)
                 {
-                    // looking for process
-                    process = Common.FindProcess(System.IO.Path.GetFileNameWithoutExtension(processExeFullPath), processExeFullPath);
-
-                    if (process != null)
+                    if (process == null)
                     {
-                        Interface.LaunchedProcessFound();
+                        process = Common.FindProcess(Path.GetFileNameWithoutExtension(processExeFullPath), processExeFullPath);
 
-                        // set process priority
-                        if (!UseHlae && Config.Settings.GameProcessPriority != ProcessPriorityClass.Normal)
+                        if (process == null)
                         {
-                            process.PriorityClass = Config.Settings.GameProcessPriority;
-                        }
-
-                        if (UseHlae)
-                        {
-                            // open IPC channel
-                            IpcChannel channel = new IpcChannel();
-                            ChannelServices.RegisterChannel(channel, true);
-
-                            try
+                            if (launchTimer.Elapsed >= ProcessLaunchTimeout)
                             {
-                                IHlaeRemote_1 remote = (IHlaeRemote_1)Activator.GetObject(typeof(IHlaeRemote_1), "ipc://localhost:31337/Hlae.Remote.1");
-
-                                // bleh
-                                Boolean connected = false;
-                                Int32 attempts = 0;
-
-                                do
+                                if (cancellationToken.IsCancellationRequested)
                                 {
-                                    try
-                                    {
-                                        connected = true;
-                                        remote.GetCustomArgs();
-                                    }
-                                    catch (RemotingException)
-                                    {
-                                        connected = false;
-                                        attempts++;
-                                        Thread.Sleep(50);
-                                    }
+                                    return;
                                 }
-                                while (!connected && attempts < 10);
 
-                                if (!connected)
-                                {
-                                    MessageBox.Show("Failed to communicate with the HLAE process remotely. You must manually launch the game and enter the command \"exec coldemoplayer.cfg\" in the console.", Config.ProgramName);
-                                }
-                                else
-                                {
-                                    if (remote.IsDeprecated())
-                                    {
-                                        MessageBox.Show("Warning: HLAE interface depreciated.");
-                                    }
-
-                                    try
-                                    {
-                                        remote.LaunchEx(remote.GetCustomArgs() + launchParameters);
-                                    }
-                                    catch (Exception e)
-                                    {
-                                        MessageBox.Show("Warning: " + e.Message, "IPC error", MessageBoxButton.OK, MessageBoxImage.Exclamation);
-                                    }
-                                }
+                                Interface.LaunchFailed(
+                                    String.Format("The game process did not start within {0} seconds. Expected executable: \"{1}\".", (Int32)ProcessLaunchTimeout.TotalSeconds, processExeFullPath),
+                                    null);
+                                return;
                             }
-                            finally
+                        }
+                        else
+                        {
+                            if (cancellationToken.IsCancellationRequested)
                             {
-                                ChannelServices.UnregisterChannel(channel);
+                                return;
+                            }
+
+                            Interface.LaunchedProcessFound();
+
+                            if (!UseHlae && Config.Settings.GameProcessPriority != ProcessPriorityClass.Normal)
+                            {
+                                process.PriorityClass = Config.Settings.GameProcessPriority;
+                            }
+
+                            if (UseHlae)
+                            {
+                                ConnectToHlae(cancellationToken);
                             }
                         }
                     }
-                }
-                else
-                {
-                    // found process, waiting for it to close
-                    if (process.HasExited)
+                    else if (process.HasExited)
                     {
+                        if (cancellationToken.IsCancellationRequested)
+                        {
+                            return;
+                        }
+
                         Interface.LaunchedProcessClosed();
                         return;
                     }
+
+                    if (cancellationToken.WaitHandle.WaitOne(250))
+                    {
+                        return;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                if (!cancellationToken.IsCancellationRequested)
+                {
+                    Interface.LaunchFailed("An error occurred while monitoring the launched game process.", ex);
+                }
+            }
+            finally
+            {
+                if (process != null)
+                {
+                    process.Dispose();
                 }
 
-                Thread.Sleep(250);
+                lock (processMonitorSync)
+                {
+                    if (Object.ReferenceEquals(processMonitorCancellation, monitorCancellation))
+                    {
+                        processMonitorCancellation = null;
+                        processMonitorTask = null;
+                    }
+                }
+
+                monitorCancellation.Dispose();
+            }
+        }
+
+        private void ConnectToHlae(CancellationToken cancellationToken)
+        {
+            IpcChannel channel = new IpcChannel();
+            ChannelServices.RegisterChannel(channel, true);
+
+            try
+            {
+                IHlaeRemote_1 remote = (IHlaeRemote_1)Activator.GetObject(typeof(IHlaeRemote_1), "ipc://localhost:31337/Hlae.Remote.1");
+                Boolean connected = false;
+                Int32 attempts = 0;
+
+                do
+                {
+                    try
+                    {
+                        remote.GetCustomArgs();
+                        connected = true;
+                    }
+                    catch (RemotingException)
+                    {
+                        attempts++;
+
+                        if (cancellationToken.WaitHandle.WaitOne(50))
+                        {
+                            return;
+                        }
+                    }
+                }
+                while (!connected && attempts < 10);
+
+                if (!connected)
+                {
+                    MessageBox.Show(
+                        "Failed to communicate with the HLAE process remotely. You must manually launch the game and enter the command \"exec " + LaunchConfigFileName + "\" in the console.",
+                        Config.ProgramName);
+                    return;
+                }
+
+                if (remote.IsDeprecated())
+                {
+                    MessageBox.Show("Warning: HLAE interface deprecated.");
+                }
+
+                try
+                {
+                    remote.LaunchEx(remote.GetCustomArgs() + launchParameters);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Warning: " + ex.Message, "IPC error", MessageBoxButton.OK, MessageBoxImage.Exclamation);
+                }
+            }
+            finally
+            {
+                ChannelServices.UnregisterChannel(channel);
             }
         }
 
@@ -284,7 +415,7 @@ namespace compLexity_Demo_Player
                 configFileFullPath += "\\cfg";
             }
 
-            configFileFullPath += "\\" + Config.LaunchConfigFileName;
+            configFileFullPath += "\\" + LaunchConfigFileName;
             StreamWriter stream = File.CreateText(configFileFullPath);
 
             try
@@ -340,7 +471,7 @@ namespace compLexity_Demo_Player
                     playbackType = "playdemo";
                 }
 
-                stream.WriteLine("{0} {1}", playbackType, Config.LaunchDemoFileName);
+                stream.WriteLine("{0} {1}", playbackType, LaunchDemoFileName);
 
                 if (Demo.Engine != Demo.Engines.Source)
                 {

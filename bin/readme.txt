@@ -1,6 +1,5 @@
 compLexity Demo Player
 Version: 1.1.15
-http://code.google.com/p/coldemoplayer/
 http://www.complexitygaming.com/
 
 ======================
@@ -107,7 +106,10 @@ Supported demos:
 ======================
 
 Problem: compLexity Demo Player crashes on startup (with no information as to why).
-Solution: The .NET Framework 3.0 runtime is required. See the website for more information.
+Solution: Install the .NET Framework 4.8 runtime and try again.
+
+Problem: Steam is installed on one drive and Counter-Strike 1.6 is installed in another Steam library.
+Solution: The player now discovers AppID 10 through Steam's libraryfolders.vdf. If discovery fails, select the installed Half-Life hl.exe in Preferences.
 
 Problem: Upon playback, the game launches but nothing happens; the demo doesn't play.
 Solution: Go to the Preferences window and set your Steam account folder to whichever Steam account you are currently logged into.

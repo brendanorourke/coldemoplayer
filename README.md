@@ -1,5 +1,19 @@
 compLexity Demo Player is the official Counter-Strike demo player of compLexity Gaming.
 
+## Building on current Windows systems
+
+The desktop application targets the full .NET Framework 4.8. Restore and build it with a current Visual Studio/MSBuild installation:
+
+```powershell
+msbuild ".\compLexity Demo Player.sln" /restore /p:Configuration=Release
+```
+
+The reference-assemblies package is restored automatically, so a separately installed .NET Framework 4.8 developer/targeting pack is not required. Runtime configuration, icons, overviews, and previews are copied alongside the executable in `compLexity Demo Player\bin\Release`.
+
+## Steam CS 1.6 playback
+
+Steam's `libraryfolders.vdf` and AppID 10 manifest are used to locate Half-Life/Counter-Strike, including installs in a secondary Steam library. A manually selected `hl.exe` in Options > Preferences remains authoritative. Old Counter-Strike network protocols 43–46 are fully converted to protocol 48 before a uniquely named temporary demo and config are staged in the game folder; both files are removed after playback or a launch failure.
+
 Features of note:
 
     * Play any 1.0 to 1.6 demo with the current version of 1.6.

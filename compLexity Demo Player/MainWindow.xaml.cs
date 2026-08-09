@@ -656,14 +656,14 @@ namespace compLexity_Demo_Player
             }
 
             // make sure source and destination filenames don't match (dickhead insurance)
-            if (String.Equals(demo.FileFullPath, launcher.GameFullPath + "\\" + Config.LaunchDemoFileName, StringComparison.CurrentCultureIgnoreCase))
+            if (String.Equals(demo.FileFullPath, launcher.LaunchDemoFullPath, StringComparison.CurrentCultureIgnoreCase))
             {
                 Common.Message(this, "Source and destination filenames are the same. Rename or move the source file and try again.");
                 return;
             }
 
             // add the demo file path to the file operation manager
-            FileOperationList.Add(new FileDeleteOperation(launcher.GameFullPath + "\\" + Config.LaunchDemoFileName));
+            FileOperationList.Add(new FileDeleteOperation(launcher.LaunchDemoFullPath));
 
             // stop the user from being able to open a new demo now
             canOpenDemo = false;
@@ -671,7 +671,7 @@ namespace compLexity_Demo_Player
             // write the demo
             ProgressWindow writeDemoProgressWindow = new ProgressWindow() { Owner = this };
             writeDemoProgressWindow.Thread = demo.Write((IProgressWindow)writeDemoProgressWindow);
-            writeDemoProgressWindow.ThreadParameter = launcher.GameFullPath + "\\" + Config.LaunchDemoFileName;
+            writeDemoProgressWindow.ThreadParameter = launcher.LaunchDemoFullPath;
             if (writeDemoProgressWindow.ShowDialog() == false)
             {
                 // user aborted writing
@@ -683,6 +683,9 @@ namespace compLexity_Demo_Player
             // go to tray
             MinimiseToTray();
 
+            SystemTrayIcon.Text = "Looking for " + (launcher.UseHlae ? "HLAE" : "game") + " process...";
+            TrayContextMenuEnable(true);
+
             // launch the game
             try
             {
@@ -690,6 +693,7 @@ namespace compLexity_Demo_Player
             }
             catch (Exception ex)
             {
+                TrayContextMenuEnable(false);
                 RestoreFromTray();
                 FileOperationList.Execute();
                 canOpenDemo = true;
@@ -697,10 +701,6 @@ namespace compLexity_Demo_Player
                 return;
             }
 
-            SystemTrayIcon.Text = "Looking for " + (launcher.UseHlae ? "HLAE" : "game") + " process...";
-
-            // enable the tray context menu
-            TrayContextMenuEnable(true);
         }
 
         private void uiAnalyseButton_Click(object sender, RoutedEventArgs e)
@@ -899,7 +899,7 @@ namespace compLexity_Demo_Player
             }
 
             launcher.AbortProcessMonitor();
-            LaunchedProcessClosed();
+            CancelledProcessMonitor();
         }
 
         #endregion

@@ -93,24 +93,33 @@ namespace compLexity_Demo_Player
 
             if (exeFullPath == null)
             {
-                if (processes.Length > 0)
+                Process result = null;
+
+                foreach (Process process in processes)
                 {
-                    return processes[0];
+                    if (result == null && process.Id != ignoreId)
+                    {
+                        result = process;
+                    }
+                    else
+                    {
+                        process.Dispose();
+                    }
                 }
 
-                return null;
+                return result;
             }
+
+            String expectedPath = Path.GetFullPath(exeFullPath);
+            Process matchingProcess = null;
 
             foreach (Process p in processes)
             {
-                String compare = exeFullPath; // just incase the following fucks up...
+                String processPath = null;
 
-                // ugly fix for weird error message.
-                // possible cause: accessing MainModule too soon after process has executed.
-                // FileName seems to be read just find though so...
                 try
                 {
-                    compare = p.MainModule.FileName;
+                    processPath = Path.GetFullPath(p.MainModule.FileName);
                 }
                 catch (System.NullReferenceException)
                 {
@@ -118,14 +127,23 @@ namespace compLexity_Demo_Player
                 catch (System.ComponentModel.Win32Exception)
                 {
                 }
-
-                if (p.Id != ignoreId && String.Equals(exeFullPath, compare, StringComparison.CurrentCultureIgnoreCase))
+                catch (InvalidOperationException)
                 {
-                    return p;
+                    // The process can exit between enumeration and reading
+                    // MainModule. Treat it as a non-match and keep looking.
+                }
+
+                if (matchingProcess == null && p.Id != ignoreId && processPath != null && String.Equals(expectedPath, processPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    matchingProcess = p;
+                }
+                else
+                {
+                    p.Dispose();
                 }
             }
 
-            return null;
+            return matchingProcess;
         }
 
         public static String SanitisePath(String s)

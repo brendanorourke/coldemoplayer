@@ -8,5 +8,6 @@ namespace compLexity_Demo_Player
     {
         void LaunchedProcessFound();
         void LaunchedProcessClosed();
+        void LaunchFailed(String errorMessage, Exception ex);
     }
 }
