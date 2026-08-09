@@ -8,6 +8,8 @@ namespace compLexity_Demo_Player
 {
     public abstract class SteamLauncher : Launcher
     {
+        private SteamGameInstallation halfLifeInstallation;
+
         protected override void VerifyProgramSettings()
         {
             // verify that steam.exe exists
@@ -47,15 +49,10 @@ namespace compLexity_Demo_Player
                 }
                 else
                 {
-                    // if the user is using a custom Steam hl.exe path, use that to calculate the game path instead.
-                    if (File.Exists(Config.Settings.SteamHlExeFullPath))
-                    {
-                        gameFullPath = Path.GetDirectoryName(Config.Settings.SteamHlExeFullPath) + "\\" + Demo.GameFolderName;
-                    }
-                    else
-                    {
-                        gameFullPath = Path.GetDirectoryName(Config.Settings.SteamExeFullPath) + "\\SteamApps\\common\\Half-Life\\" + Demo.GameFolderName;
-                    }
+                    // Half-Life may live in a secondary Steam library. A
+                    // manually selected hl.exe remains authoritative.
+                    halfLifeInstallation = SteamLibraryResolver.FindHalfLifeInstallation(Config.Settings.SteamExeFullPath, Config.Settings.SteamHlExeFullPath);
+                    gameFullPath = Path.Combine(halfLifeInstallation.InstallPath, Demo.GameFolderName);
                 }
             }
             else
@@ -81,16 +78,40 @@ namespace compLexity_Demo_Player
         protected override void VerifyRunningPrograms()
         {
             // verify that steam is running
-            if (Common.FindProcess("Steam", Config.Settings.SteamExeFullPath) == null)
+            Boolean steamProcessNameFound;
+            Boolean steamProcessPathInspectionFailed;
+            Process steamProcess = Common.FindProcess(
+                "Steam",
+                Config.Settings.SteamExeFullPath,
+                -1,
+                out steamProcessNameFound,
+                out steamProcessPathInspectionFailed);
+
+            if (steamProcess == null)
             {
+                if (steamProcessPathInspectionFailed)
+                {
+                    throw new ApplicationException("Steam is running, but its executable path could not be inspected. Configured Steam path: \"" + Config.Settings.SteamExeFullPath + "\". Check that Steam and compLexity Demo Player are running under the same Windows account and security level.");
+                }
+
+                if (steamProcessNameFound)
+                {
+                    throw new ApplicationException("Steam is running from a different installation than the configured path \"" + Config.Settings.SteamExeFullPath + "\". Select the active Steam.exe in Options\\Preferences and try again.");
+                }
+
                 throw new ApplicationException("Steam is not running. Launch Steam, log into your account and try again.");
             }
+
+            steamProcess.Dispose();
 
             // verify that HLAE is not running
             if (UseHlae)
             {
-                if (Common.FindProcess("hlae", Config.Settings.HlaeExeFullPath) != null)
+                Process hlaeProcess = Common.FindProcess("hlae", Config.Settings.HlaeExeFullPath);
+
+                if (hlaeProcess != null)
                 {
+                    hlaeProcess.Dispose();
                     throw new ApplicationException("Cannot play a demo with HLAE when it's already running. Exit HLAE and try again.");
                 }
             }
@@ -107,7 +128,12 @@ namespace compLexity_Demo_Player
                 }
                 else
                 {
-                    processExeFullPath = Path.GetDirectoryName(Config.Settings.SteamExeFullPath) + "\\SteamApps\\common\\Half-Life\\";
+                    if (halfLifeInstallation == null)
+                    {
+                        throw new ApplicationException("The Steam Half-Life installation has not been resolved.");
+                    }
+
+                    processExeFullPath = halfLifeInstallation.ExecutablePath;
                 }
             }
             else
@@ -115,10 +141,16 @@ namespace compLexity_Demo_Player
                 processExeFullPath = Path.GetDirectoryName(Config.Settings.SteamExeFullPath) + "\\SteamApps\\" + Config.Settings.SteamAccountFolder + "\\" + game.FolderExtended + "\\";                
             }
 
-            processExeFullPath += game.ExecutableName;
-
-            if (Common.FindProcess(Path.GetFileNameWithoutExtension(processExeFullPath), processExeFullPath) != null)
+            if (Demo.Engine == Demo.Engines.Source || !game.UsesCommonFolder)
             {
+                processExeFullPath += game.ExecutableName;
+            }
+
+            Process gameProcess = Common.FindProcess(Path.GetFileNameWithoutExtension(processExeFullPath), processExeFullPath);
+
+            if (gameProcess != null)
+            {
+                gameProcess.Dispose();
                 throw new ApplicationException("Cannot play a demo while \"" + game.Name + "\" is already running. Exit the game and try again.");
             }
 
@@ -153,14 +185,17 @@ namespace compLexity_Demo_Player
                 }
             }
 
-            launchParameters += "+exec " + Config.LaunchConfigFileName + " " + Config.Settings.SteamAdditionalLaunchParameters;
+            launchParameters += "+exec " + LaunchConfigFileName + " " + Config.Settings.SteamAdditionalLaunchParameters;
 
             // launch the program process
             if (UseHlae)
             {
                 Hlae hlae = new Hlae();
                 hlae.ReadConfig();
-                hlae.WriteConfig(gameFullPath.Remove(gameFullPath.LastIndexOf('\\')) + "\\hl.exe", Demo.GameFolderName);
+                String hlaeGameExecutablePath = Demo.Engine != Demo.Engines.Source && halfLifeInstallation != null
+                    ? halfLifeInstallation.ExecutablePath
+                    : Path.Combine(Path.GetDirectoryName(gameFullPath), game.ExecutableName);
+                hlae.WriteConfig(hlaeGameExecutablePath, Demo.GameFolderName);
 
                 ProcessStartInfo startInfo = new ProcessStartInfo(Config.Settings.HlaeExeFullPath);
                 startInfo.WorkingDirectory = System.IO.Path.GetDirectoryName(Config.Settings.HlaeExeFullPath);

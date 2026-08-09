@@ -15,11 +15,31 @@ using System.Windows;
 using System.Windows.Data;
 using System.Windows.Media;
 using System.Globalization;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace compLexity_Demo_Player
 {
     public static class Common
     {
+        private const UInt32 ProcessQueryLimitedInformation = 0x1000;
+        private const Int32 MaximumProcessImagePathLength = 32768;
+        private const Int32 ErrorInvalidParameter = 87;
+
+        private enum ProcessImagePathResult
+        {
+            Success,
+            ProcessExited,
+            InspectionFailed
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern SafeProcessHandle OpenProcess(UInt32 desiredAccess, Boolean inheritHandle, UInt32 processId);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern Boolean QueryFullProcessImageName(SafeProcessHandle processHandle, UInt32 flags, StringBuilder executablePath, ref UInt32 executablePathLength);
+
         public static void XmlFileSerialize(String fileName, Object o, Type type)
         {
             XmlFileSerialize(fileName, o, type, null);
@@ -89,43 +109,206 @@ namespace compLexity_Demo_Player
 
         public static Process FindProcess(String fileNameWithoutExtension, String exeFullPath, Int32 ignoreId)
         {
+            Boolean processNameFound;
+            Boolean processPathInspectionFailed;
+            return FindProcess(fileNameWithoutExtension, exeFullPath, ignoreId, out processNameFound, out processPathInspectionFailed);
+        }
+
+        public static Process FindProcess(String fileNameWithoutExtension, String exeFullPath, Int32 ignoreId, out Boolean processNameFound, out Boolean processPathInspectionFailed)
+        {
             Process[] processes = Process.GetProcessesByName(fileNameWithoutExtension);
+            processNameFound = false;
+            processPathInspectionFailed = false;
 
             if (exeFullPath == null)
             {
-                if (processes.Length > 0)
+                Process result = null;
+
+                foreach (Process process in processes)
                 {
-                    return processes[0];
+                    if (result == null && process.Id != ignoreId)
+                    {
+                        processNameFound = true;
+                        result = process;
+                    }
+                    else
+                    {
+                        process.Dispose();
+                    }
                 }
 
-                return null;
+                return result;
             }
+
+            String expectedPath = NormaliseExecutablePath(exeFullPath);
+            Process matchingProcess = null;
 
             foreach (Process p in processes)
             {
-                String compare = exeFullPath; // just incase the following fucks up...
+                String processPath = null;
 
-                // ugly fix for weird error message.
-                // possible cause: accessing MainModule too soon after process has executed.
-                // FileName seems to be read just find though so...
-                try
+                if (p.Id == ignoreId)
                 {
-                    compare = p.MainModule.FileName;
-                }
-                catch (System.NullReferenceException)
-                {
-                }
-                catch (System.ComponentModel.Win32Exception)
-                {
+                    p.Dispose();
+                    continue;
                 }
 
-                if (p.Id != ignoreId && String.Equals(exeFullPath, compare, StringComparison.CurrentCultureIgnoreCase))
+                ProcessImagePathResult pathResult = TryGetProcessImagePath(p, out processPath);
+
+                if (pathResult == ProcessImagePathResult.ProcessExited)
                 {
-                    return p;
+                    p.Dispose();
+                    continue;
+                }
+
+                processNameFound = true;
+
+                if (pathResult == ProcessImagePathResult.Success)
+                {
+                    processPath = NormaliseExecutablePath(processPath);
+                }
+                else if (pathResult == ProcessImagePathResult.InspectionFailed)
+                {
+                    processPathInspectionFailed = true;
+                }
+
+                if (matchingProcess == null && processPath != null && String.Equals(expectedPath, processPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    matchingProcess = p;
+                }
+                else
+                {
+                    p.Dispose();
                 }
             }
 
-            return null;
+            return matchingProcess;
+        }
+
+        private static String NormaliseExecutablePath(String executablePath)
+        {
+            String normalisedPath = executablePath;
+
+            if (normalisedPath.StartsWith("\\\\?\\UNC\\", StringComparison.OrdinalIgnoreCase))
+            {
+                normalisedPath = "\\\\" + normalisedPath.Substring(8);
+            }
+            else if (normalisedPath.StartsWith("\\\\?\\", StringComparison.OrdinalIgnoreCase))
+            {
+                normalisedPath = normalisedPath.Substring(4);
+            }
+
+            try
+            {
+                return Path.GetFullPath(normalisedPath);
+            }
+            catch (ArgumentException)
+            {
+            }
+            catch (NotSupportedException)
+            {
+            }
+            catch (PathTooLongException)
+            {
+            }
+            catch (System.Security.SecurityException)
+            {
+            }
+
+            // QueryFullProcessImageName returns an absolute path. If the full
+            // path API rejects a valid extended-length path, compare its
+            // prefix-normalised representation directly.
+            return normalisedPath;
+        }
+
+        private static ProcessImagePathResult TryGetProcessImagePath(Process process, out String executablePath)
+        {
+            executablePath = null;
+            Int32 nativeError = 0;
+
+            try
+            {
+                using (SafeProcessHandle processHandle = OpenProcess(ProcessQueryLimitedInformation, false, (UInt32)process.Id))
+                {
+                    if (processHandle != null && !processHandle.IsInvalid)
+                    {
+                        StringBuilder pathBuilder = new StringBuilder(MaximumProcessImagePathLength);
+                        UInt32 pathLength = (UInt32)pathBuilder.Capacity;
+
+                        if (QueryFullProcessImageName(processHandle, 0, pathBuilder, ref pathLength) && pathLength > 0)
+                        {
+                            executablePath = pathBuilder.ToString(0, (Int32)pathLength);
+                            return ProcessImagePathResult.Success;
+                        }
+
+                        nativeError = Marshal.GetLastWin32Error();
+                    }
+                    else
+                    {
+                        nativeError = Marshal.GetLastWin32Error();
+                    }
+                }
+            }
+            catch (EntryPointNotFoundException)
+            {
+                // QueryFullProcessImageName requires Windows Vista or newer.
+                // Retain the legacy MainModule fallback for older systems.
+            }
+            catch (InvalidOperationException)
+            {
+                return ProcessImagePathResult.ProcessExited;
+            }
+            catch (Win32Exception)
+            {
+                // Try the legacy managed API below.
+            }
+
+            if (nativeError == ErrorInvalidParameter)
+            {
+                return ProcessImagePathResult.ProcessExited;
+            }
+
+            try
+            {
+                ProcessModule mainModule = process.MainModule;
+
+                if (mainModule != null && !String.IsNullOrEmpty(mainModule.FileName))
+                {
+                    executablePath = mainModule.FileName;
+                    return ProcessImagePathResult.Success;
+                }
+            }
+            catch (NullReferenceException)
+            {
+            }
+            catch (Win32Exception ex)
+            {
+                if (ex.NativeErrorCode == ErrorInvalidParameter)
+                {
+                    return ProcessImagePathResult.ProcessExited;
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                return ProcessImagePathResult.ProcessExited;
+            }
+
+            try
+            {
+                if (process.HasExited)
+                {
+                    return ProcessImagePathResult.ProcessExited;
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                return ProcessImagePathResult.ProcessExited;
+            }
+            catch (Win32Exception)
+            {
+            }
+
+            return ProcessImagePathResult.InspectionFailed;
         }
 
         public static String SanitisePath(String s)

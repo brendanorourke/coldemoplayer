@@ -88,7 +88,9 @@ namespace compLexity_Demo_Player
         {
             UpdateUrl = String.Empty;
             MapsUrl = String.Empty;
-            AutoUpdate = true;
+            // The original Google Code update service no longer exists. Updates
+            // remain opt-in for users who explicitly configure a replacement URL.
+            AutoUpdate = false;
             WindowState = System.Windows.WindowState.Normal;
             WindowWidth = 800.0;
             WindowHeight = 600.0;
@@ -181,14 +183,7 @@ namespace compLexity_Demo_Player
         {
             get
             {
-                if (String.IsNullOrEmpty(Settings.UpdateUrl))
-                {
-                    return "http://coldemoplayer.googlecode.com/svn/trunk/hosted/update/";
-                }
-                else
-                {
-                    return Settings.UpdateUrl;
-                }
+                return Settings.UpdateUrl ?? String.Empty;
             }
         }
 
@@ -196,14 +191,7 @@ namespace compLexity_Demo_Player
         {
             get
             {
-                if (String.IsNullOrEmpty(Settings.MapsUrl))
-                {
-                    return "http://coldemoplayer.googlecode.com/svn/trunk/hosted/maps/";
-                }
-                else
-                {
-                    return Settings.MapsUrl;
-                }
+                return Settings.MapsUrl ?? String.Empty;
             }
         }
 
@@ -222,15 +210,10 @@ namespace compLexity_Demo_Player
         /// </summary>
         public static void Read()
         {
-            ProgramDataPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) + "\\" + ProgramName;
+            ProgramDataPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), ProgramName);
+            Directory.CreateDirectory(ProgramDataPath);
             ProgramExeFullPath = Common.SanitisePath(Environment.GetCommandLineArgs()[0]);
-#if DEBUG
-            // Use the working directory when debugging. This is due to the Express edition of VS2008's limited debugging options.
-            // The working directory should be set to the bin sub-directory (e.g. trunk\bin).
-            ProgramPath = Environment.CurrentDirectory;
-#else
-            ProgramPath = Path.GetDirectoryName(ProgramExeFullPath);
-#endif
+            ProgramPath = Path.GetFullPath(AppContext.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
             Settings = null;
             String configFullPath = ProgramDataPath + "\\" + fileName;
@@ -259,6 +242,13 @@ namespace compLexity_Demo_Player
             {
                 Settings = new ProgramSettings();
                 ReadFromRegistry();
+            }
+
+            // Also migrate existing configurations that enabled the retired
+            // default update service without providing a replacement endpoint.
+            if (String.IsNullOrWhiteSpace(Settings.UpdateUrl))
+            {
+                Settings.AutoUpdate = false;
             }
         }
 

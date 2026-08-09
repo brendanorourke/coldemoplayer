@@ -34,8 +34,11 @@ namespace compLexity_Demo_Player
             processExeFullPath = Path.Combine(Path.GetDirectoryName(Config.Settings.CstrikeExeFullPath), "hl.exe");
 
             // verify that hl.exe is not running
-            if (Common.FindProcess("hl", processExeFullPath) != null)
+            Process runningProcess = Common.FindProcess("hl", processExeFullPath);
+
+            if (runningProcess != null)
             {
+                runningProcess.Dispose();
                 throw new ApplicationException("Cannot play a demo while a Counter-Strike game is already running. Exit the game and try again.");
             }
         }
@@ -43,7 +46,7 @@ namespace compLexity_Demo_Player
         protected override void LaunchProgram()
         {
             // actually start hl.exe with -game, not cstrike.exe, because cstrike.exe won't pass along our launch parameters.
-            String launchParameters = "-game " + Demo.GameFolderName + " +exec " + Config.LaunchConfigFileName;
+            String launchParameters = "-game " + Demo.GameFolderName + " +exec " + LaunchConfigFileName;
 
             // the working directory must be set to the directory cstrike.exe resides in
             ProcessStartInfo psi = new ProcessStartInfo();

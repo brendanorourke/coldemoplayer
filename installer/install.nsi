@@ -2,6 +2,7 @@
 ;Include Modern UI
 
   !include "MUI2.nsh"
+  !include "x64.nsh"
 
 ;--------------------------------
 ;General
@@ -24,6 +25,9 @@
   InstProgressFlags smooth colored
   
   Var runProgram
+
+  ; Release output is self-contained apart from the .NET Framework 4.8 runtime.
+  !define BUILD_OUTPUT "..\compLexity Demo Player\bin\Release"
   
 ;--------------------------------
 ;Interface Settings
@@ -57,6 +61,28 @@
 
 ;--------------------------------
 
+Function .onInit
+
+  ; .NET Framework 4.8 is Release 528040 or newer. Read the native
+  ; registry view so a 32-bit NSIS build also works on 64-bit Windows.
+  ${If} ${RunningX64}
+    SetRegView 64
+  ${EndIf}
+
+  ClearErrors
+  ReadRegDWORD $R0 HKLM "SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full" "Release"
+  SetRegView 32
+
+  ${If} ${Errors}
+  ${OrIf} $R0 < 528040
+    MessageBox MB_OK|MB_ICONSTOP "Microsoft .NET Framework 4.8 or newer is required. Install it from Microsoft, then run this installer again."
+    Abort
+  ${EndIf}
+
+FunctionEnd
+
+;--------------------------------
+
 Function .onInstSuccess
 
   ; associate with .dem files
@@ -77,37 +103,35 @@ FunctionEnd
 Section ""
 
   SectionIn RO
+  StrCpy $runProgram 1
 
   ;*** BEGIN INSTALL FILES ***
   CreateDirectory "$LOCALAPPDATA\compLexity Demo Player"
   
   ; root
   SetOutPath "$INSTDIR"
-  File "..\bin\compLexity Demo Player.exe"
-  File "..\bin\compLexity Demo Player.exe.config"
-  File "..\bin\JsonExSerializer.dll"
-  File "..\bin\ICSharpCode.SharpZipLib.dll"
-  File "..\bin\ZedGraph.dll"
-  File "..\bin\readme.txt"
-  File "..\bin\copying.txt"
-  
-  ; dotnet framework client profile installer
-  File "DotNetFx35ClientSetup.exe"
+  File "${BUILD_OUTPUT}\compLexity Demo Player.exe"
+  File "${BUILD_OUTPUT}\compLexity Demo Player.exe.config"
+  File "${BUILD_OUTPUT}\JsonExSerializer.dll"
+  File "${BUILD_OUTPUT}\ICSharpCode.SharpZipLib.dll"
+  File "${BUILD_OUTPUT}\ZedGraph.dll"
+  File "${BUILD_OUTPUT}\readme.txt"
+  File "${BUILD_OUTPUT}\copying.txt"
   
   ; config
   CreateDirectory "$INSTDIR\config"
   SetOutPath "$INSTDIR\config"
-  File "..\bin\config\steam.json"
+  File "${BUILD_OUTPUT}\config\steam.json"
   
   ; game configs
   CreateDirectory "$INSTDIR\config\goldsrc"
   SetOutPath "$INSTDIR\config\goldsrc"
-  File /r "..\bin\config\goldsrc\*.json"
+  File /r "${BUILD_OUTPUT}\config\goldsrc\*.json"
   
   ; icons
   CreateDirectory "$INSTDIR\icons"
   SetOutPath "$INSTDIR\icons"
-  File /r "..\bin\icons\*.ico"
+  File /r "${BUILD_OUTPUT}\icons\*.ico"
 
   ; maps
   ;CreateDirectory "$INSTDIR\maps"
@@ -117,12 +141,12 @@ Section ""
   ; overviews
   CreateDirectory "$INSTDIR\overviews"
   SetOutPath "$INSTDIR\overviews"
-  File /r "..\bin\overviews\*.jpg"
+  File /r "${BUILD_OUTPUT}\overviews\*.jpg"
   
   ; previews
   CreateDirectory "$INSTDIR\previews"
   SetOutPath "$INSTDIR\previews"
-  File /r "..\bin\previews\*.jpg"
+  File /r "${BUILD_OUTPUT}\previews\*.jpg"
   
   ;*** END INSTALL FILES ***
   
@@ -141,52 +165,6 @@ Section ""
 
   ;Create uninstaller
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  
-SectionEnd
-
-;--------------------------------
-
-Section -PostRequisites
-
-  Var /GLOBAL windowsVersion
-  
-  ; check for NT
-  ReadRegStr $R0 HKLM \
-  "SOFTWARE\Microsoft\Windows NT\CurrentVersion" CurrentVersion
-  IfErrors installdotnet 0
-  StrCpy $windowsVersion $R0 1
-  StrCmp $windowsVersion '6' vista xp 
-  
-  vista:
-  StrCpy $runProgram 1
-  Goto done
-  
-  xp:
-  StrCpy $0 0
-  ; Check for .NET framework install
-  loop:
-  EnumRegKey $1 HKLM "Software\Microsoft\NET Framework Setup\NDP" $0
-  IfErrors installdotnet 0
-  StrCmp $1 "" installdotnet 0 ; Empty string means no more keys
-  StrCpy $2 $1 1 1 ; Get the 2nd character (format is v2.0.50727, v3.0, v3.5 etc.)
-  ${If} $2 >= 3 ; If the .NET framework version is 3 or higher, skip the install prompt
-    StrCpy $runProgram 1
-    Goto done
-  ${EndIf}
-  IntOp $0 $0 + 1
-  Goto loop
-
-  installdotnet:
-  StrCpy $runProgram 0
-  
-  MessageBox MB_YESNO "The Microsoft .NET Framework 3.0 runtime is required. Download and install the newest version of the framework now?" /SD IDYES IDNO done
-  ExecWait '"$INSTDIR\DotNetFx35ClientSetup.exe"' $0
-  
-  ${If} $0 = 0 ; success
-    StrCpy $runProgram 1
-  ${EndIf}
-  
-  done:
   
 SectionEnd
 
@@ -211,8 +189,6 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\overviews"
   RMDir /r "$INSTDIR\previews"
   
-  Delete "$INSTDIR\DotNetFx35ClientSetup.exe"
-
   RMDir "$INSTDIR"
 
   ; shortcuts

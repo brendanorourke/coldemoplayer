@@ -86,6 +86,11 @@ namespace compLexity_Demo_Player
         {
             Procedure action = () =>
             {
+                if (launcher == null || launcher.ProcessMonitorCancellationRequested)
+                {
+                    return;
+                }
+
                 TrayContextMenuEnable(false);
                 SystemTrayIcon.Text = "Waiting for " + (UseHlae(uiDemoListView.GetSelectedDemo()) ? "HLAE" : "game") + " process to exit...";
             };
@@ -102,8 +107,23 @@ namespace compLexity_Demo_Player
 
         public void LaunchedProcessClosed()
         {
+            CompleteLaunchedProcess(false);
+        }
+
+        public void CancelledProcessMonitor()
+        {
+            CompleteLaunchedProcess(true);
+        }
+
+        private void CompleteLaunchedProcess(Boolean cancelledByUser)
+        {
             Procedure action = () =>
             {
+                if (!cancelledByUser && (launcher == null || launcher.ProcessMonitorCancellationRequested))
+                {
+                    return;
+                }
+
                 try
                 {
                     FileOperationList.Execute();
@@ -131,6 +151,40 @@ namespace compLexity_Demo_Player
                     RestoreFromTray();
                     canOpenDemo = true;
                 }
+            };
+
+            if (Thread.CurrentThread != Dispatcher.Thread)
+            {
+                Dispatcher.Invoke(DispatcherPriority.Normal, action);
+            }
+            else
+            {
+                action();
+            }
+        }
+
+        public void LaunchFailed(String errorMessage, Exception ex)
+        {
+            Procedure action = () =>
+            {
+                if (launcher == null || launcher.ProcessMonitorCancellationRequested)
+                {
+                    return;
+                }
+
+                try
+                {
+                    FileOperationList.Execute();
+                }
+                catch (Exception)
+                {
+                    // Suppress cleanup errors so the launch error remains actionable.
+                }
+
+                TrayContextMenuEnable(false);
+                RestoreFromTray();
+                canOpenDemo = true;
+                Common.Message(this, errorMessage, ex, MessageWindow.Flags.Error);
             };
 
             if (Thread.CurrentThread != Dispatcher.Thread)
