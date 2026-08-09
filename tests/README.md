@@ -7,9 +7,12 @@ The runner validates:
 - parsing `demos/itkvsn00bsT.dem` and its known CS 1.5 metadata;
 - protocol 46 to protocol 48 conversion followed by a full re-parse;
 - GoldSrc directory-entry offsets, lengths, duration, and frame counts;
-- the installed `D:\SteamLibrary\steamapps\common\Half-Life\cstrike\maps\de_dust2.bsp` checksum when that file exists; and
-- split Steam-library discovery using disposable synthetic VDF/ACF fixtures; and
-- read-only discovery of the live `C:` Steam / `D:` Half-Life split when both expected paths exist.
+- the installed `D:\SteamLibrary\steamapps\common\Half-Life\cstrike\maps\de_dust2.bsp` checksum when that file exists;
+- split Steam-library discovery using disposable synthetic VDF/ACF fixtures;
+- read-only discovery of the live `C:` Steam / `D:` Half-Life split when both expected paths exist; and
+- exact-path lookup of a live 64-bit `Steam.exe` from the 32-bit regression runner, when Steam is running.
+
+The live installation, map, and process checks report `SKIP` when their expected local prerequisites are absent. The Steam process check also reports the runner bitness and Steam PE architecture so the cross-architecture condition is visible in test output.
 
 Build and run from a Visual Studio Developer PowerShell:
 

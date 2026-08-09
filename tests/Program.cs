@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Text;
@@ -32,6 +33,7 @@ namespace compLexity_Demo_Player.RegressionTests
                 Run("Installed de_dust2 checksum (optional)", TestInstalledMapChecksum);
                 Run("Split Steam library resolution", TestSplitSteamLibraryResolution);
                 Run("Live split Steam library resolution (optional)", TestLiveSplitSteamLibraryResolution);
+                Run("Architecture-safe exact Steam process lookup (optional)", TestLiveSteamProcessLookup);
             }
             catch (Exception exception)
             {
@@ -222,6 +224,140 @@ namespace compLexity_Demo_Player.RegressionTests
             PathsEqual(Path.GetDirectoryName(halfLifeExePath), installation.InstallPath, "live Half-Life install path");
             PathsEqual(halfLifeExePath, installation.ExecutablePath, "live Half-Life executable path");
             True(!installation.UsesExplicitExecutablePath, "automatic live discovery was incorrectly marked explicit");
+        }
+
+        private static void TestLiveSteamProcessLookup()
+        {
+            const String steamExePath = @"C:\Program Files (x86)\Steam\steam.exe";
+
+            if (!File.Exists(steamExePath))
+            {
+                throw new SkipTestException("Steam is not installed at " + steamExePath);
+            }
+
+            Process[] observedSteamProcesses = Process.GetProcessesByName("Steam");
+
+            try
+            {
+                if (observedSteamProcesses.Length == 0)
+                {
+                    throw new SkipTestException("Steam is not currently running");
+                }
+            }
+            finally
+            {
+                DisposeProcesses(observedSteamProcesses);
+            }
+
+            String steamImageMachine = ReadPortableExecutableMachine(steamExePath);
+
+            Console.WriteLine(
+                "       Runner process: {0}-bit; Steam image: {1}",
+                Environment.Is64BitProcess ? 64 : 32,
+                steamImageMachine);
+
+            if (!Environment.Is64BitOperatingSystem)
+            {
+                throw new SkipTestException("a 64-bit operating system is required for the cross-architecture lookup test");
+            }
+
+            True(!Environment.Is64BitProcess, "the regression runner must execute as a 32-bit process on 64-bit Windows");
+
+            if (!String.Equals(steamImageMachine, "x64 (0x8664)", StringComparison.Ordinal))
+            {
+                throw new SkipTestException("the installed Steam executable is not x64");
+            }
+
+            Process steamProcess = Common.FindProcess("Steam", steamExePath);
+
+            if (steamProcess == null)
+            {
+                Process[] remainingSteamProcesses = Process.GetProcessesByName("Steam");
+
+                try
+                {
+                    if (remainingSteamProcesses.Length == 0)
+                    {
+                        throw new SkipTestException("Steam exited while the lookup test was running");
+                    }
+                }
+                finally
+                {
+                    DisposeProcesses(remainingSteamProcesses);
+                }
+
+                throw new TestFailureException("Common.FindProcess did not match the running Steam process using its exact executable path");
+            }
+
+            try
+            {
+                True(steamProcess.Id > 0, "Common.FindProcess returned an invalid Steam process ID");
+                Equal("steam", steamProcess.ProcessName.ToLowerInvariant(), "resolved process name");
+            }
+            finally
+            {
+                steamProcess.Dispose();
+            }
+        }
+
+        private static void DisposeProcesses(Process[] processes)
+        {
+            for (Int32 i = 0; i < processes.Length; i++)
+            {
+                processes[i].Dispose();
+            }
+        }
+
+        private static String ReadPortableExecutableMachine(String path)
+        {
+            try
+            {
+                using (FileStream stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (BinaryReader reader = new BinaryReader(stream))
+                {
+                    if (reader.ReadUInt16() != 0x5a4d || stream.Length < 64)
+                    {
+                        return "unknown";
+                    }
+
+                    stream.Seek(0x3c, SeekOrigin.Begin);
+                    Int32 peHeaderOffset = reader.ReadInt32();
+
+                    if (peHeaderOffset < 0 || peHeaderOffset > stream.Length - 6)
+                    {
+                        return "unknown";
+                    }
+
+                    stream.Seek(peHeaderOffset, SeekOrigin.Begin);
+
+                    if (reader.ReadUInt32() != 0x00004550)
+                    {
+                        return "unknown";
+                    }
+
+                    UInt16 machine = reader.ReadUInt16();
+
+                    switch (machine)
+                    {
+                        case 0x014c:
+                            return "x86 (0x014C)";
+                        case 0x8664:
+                            return "x64 (0x8664)";
+                        case 0xaa64:
+                            return "ARM64 (0xAA64)";
+                        default:
+                            return String.Format("machine 0x{0:X4}", machine);
+                    }
+                }
+            }
+            catch (IOException)
+            {
+                return "unavailable";
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return "unavailable";
+            }
         }
 
         private static HalfLifeDemo ReadDemo(String path)

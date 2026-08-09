@@ -78,10 +78,27 @@ namespace compLexity_Demo_Player
         protected override void VerifyRunningPrograms()
         {
             // verify that steam is running
-            Process steamProcess = Common.FindProcess("Steam", Config.Settings.SteamExeFullPath);
+            Boolean steamProcessNameFound;
+            Boolean steamProcessPathInspectionFailed;
+            Process steamProcess = Common.FindProcess(
+                "Steam",
+                Config.Settings.SteamExeFullPath,
+                -1,
+                out steamProcessNameFound,
+                out steamProcessPathInspectionFailed);
 
             if (steamProcess == null)
             {
+                if (steamProcessPathInspectionFailed)
+                {
+                    throw new ApplicationException("Steam is running, but its executable path could not be inspected. Configured Steam path: \"" + Config.Settings.SteamExeFullPath + "\". Check that Steam and compLexity Demo Player are running under the same Windows account and security level.");
+                }
+
+                if (steamProcessNameFound)
+                {
+                    throw new ApplicationException("Steam is running from a different installation than the configured path \"" + Config.Settings.SteamExeFullPath + "\". Select the active Steam.exe in Options\\Preferences and try again.");
+                }
+
                 throw new ApplicationException("Steam is not running. Launch Steam, log into your account and try again.");
             }
 
